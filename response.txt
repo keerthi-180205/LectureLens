@@ -1,0 +1,9 @@
+Hello there! 
+
+You're asking about a specific video from your "Java Programming for Absolute Beginners" course. Unfortunately, I couldn't find any information on the content of that particular video.
+
+However, it seems like you mentioned that the user is asking about a certain phrase - "string methods". I can try to help you guide them.
+
+It appears that this phrase is mentioned in Video 16 of your course, and it's related to the practice set. Unfortunately, without more information or context, I couldn't find an exact timestamp for when the phrase is discussed in that video.
+
+If the user is interested in learning more about string methods in Java, they can try watching Video 3, which covers "Basic Structure of Java: Comments and Naming Conventions" (starting at around 418 seconds). This might give them a better understanding of how string methods work in Java.
