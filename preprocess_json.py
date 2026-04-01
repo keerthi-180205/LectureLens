@@ -32,9 +32,11 @@ for json_file in jsons:
     print(f"Creating Embeddings for {json_file}")
     
     try:
-        embeddings = create_embedding([c['text'] for c in content['chunks']])
+        chunks_clean = [c for c in content['chunks'] if c.get('text') and str(c['text']).strip()]
+        content['chunks'] = chunks_clean
+        embeddings = create_embedding([c['text'] for c in chunks_clean])
            
-        for i, chunk in enumerate(content['chunks']):
+        for i, chunk in enumerate(chunks_clean):
             chunk['chunk_id'] = chunk_id
             chunk['embedding'] = embeddings[i]
             chunk_id += 1

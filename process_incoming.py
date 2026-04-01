@@ -22,9 +22,7 @@ def inference(prompt):
         "stream" : False
     })
 
-    response = r.json()
-    print(response)
-    return response
+    return r.json()
 
 df  = joblib.load('embeddings.joblib')
 
@@ -45,18 +43,30 @@ max_indx = similarities.argsort()[::-1][0:top_results]
 new_df = df.loc[max_indx] 
 # print(new_df[["title", "number", "text"]])
 
-prompt = f""" I am teaching Java Programming Language in my Java Programming for Absolute Beginners Course.
-Here are the video subtitle chunks containing video number, video title, start time in sec, 
-end time in seconds, the text at the time:
+def fmt_time(seconds):
+    s = int(seconds)
+    return f"{s // 60}:{s % 60:02d}"
 
-{new_df[["title","number","start","end","text"]].to_json(orient = "records")}
+display_df = new_df[["title","number","start","end","text"]].copy()
+display_df["start"] = display_df["start"].apply(fmt_time)
+display_df["end"] = display_df["end"].apply(fmt_time)
 
-"{incoming_query}"
-User asked this question related to vedio chunks, you have to answer in a human way(don't mention the above format 
-it is just for you) where and how much content is thought in this video(in which video and at what timestamp) and 
-guide the users to go to the particular video.If the userr asks unrelated question, tell him you can only answer 
-the questions related to this course.
+prompt = f"""You are a helpful Java teaching assistant for the course "Java Programming for Absolute Beginners".
+Your job is to help students find where specific topics were taught in the video lectures.
+
+Here are the most relevant video segments related to the student's question:
+{display_df.to_json(orient="records")}
+
+Student's question: "{incoming_query}"
+
+Instructions:
+- First, directly answer the student's question using the content from the video segments above
+- Always mention the video number and timestamp (start - end) for every video segment referenced
+- Answer in a friendly, beginner-friendly tone
+- Do NOT mention JSON, chunks, or data structure to the student
+- If the question is unrelated to Java or this course, politely say you can only answer questions about this course
 """
+
 
 with open("prompt.txt","w") as f:
     f.write(prompt)

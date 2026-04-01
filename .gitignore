@@ -1,0 +1,21 @@
+# Video files
+videos/
+
+# Audio files
+audios/
+
+# JSON transcripts
+jsons/
+
+# Embeddings
+*.joblib
+
+# Runtime generated files
+prompt.txt
+response.txt
+
+# IDE temp files
+tempCodeRunnerFile.py
+
+# Amazon Q
+.amazonq/

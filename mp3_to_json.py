@@ -2,12 +2,15 @@ import whisper
 import json
 import os
 
-model = whisper.load_model("large-v2")
+model = whisper.load_model("medium")
 
 audios = os.listdir("audios")
 
 for audio in audios: 
     if("_" in audio):
+        if os.path.exists(f"jsons/{audio}.json"):
+            print(f"Skipping {audio}, already converted")
+            continue
         number = audio.split("_")[0]
         title = audio.split("_")[1][:-4]
         print(number, title)
