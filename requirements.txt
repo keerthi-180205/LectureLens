@@ -4,3 +4,7 @@ scikit-learn
 numpy
 joblib
 requests
+fastapi
+uvicorn
+streamlit
+pydantic

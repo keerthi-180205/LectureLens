@@ -1,7 +1,0 @@
-Hi there! I'd be happy to help you with your question.
-
-So, you want to know what loops are in Java? According to video lecture 14, "For Loop & For-Each Loop with Examples", loops are a fundamental concept in programming. There are three main types of loops: For Loop, While Loop, and Do-While Loop.
-
-In the context of Java, a loop allows you to execute a block of code repeatedly for as long as a certain condition is true. This can be useful for tasks like iterating over arrays, reading input from users, or performing repetitive calculations.
-
-To give you a better idea, let's look at what the lecturer says about loops: "In Java there are three types of loops" (video 14, start: 2:01 - end: 2:03). The lecturer also explains that one of these types is called a For-Each Loop, which allows you to iterate over arrays or collections using a loop.

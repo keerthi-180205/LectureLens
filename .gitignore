@@ -1,13 +1,13 @@
-# Video files
+# Data files
+data/videos/
+data/audios/
+data/jsons/
+data/*.joblib
+
+# Legacy folders (if still present)
 videos/
-
-# Audio files
 audios/
-
-# JSON transcripts
 jsons/
-
-# Embeddings
 *.joblib
 
 # Runtime generated files
@@ -19,3 +19,9 @@ tempCodeRunnerFile.py
 
 # Amazon Q
 .amazonq/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.env
