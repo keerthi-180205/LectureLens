@@ -1,18 +1,9 @@
-# Data files
-data/videos/
-data/audios/
-data/jsons/
-data/*.joblib
+# Everything generated locally: captions, search index, quiz results (and old videos)
+data/
 
-# Legacy folders (if still present)
-videos/
-audios/
-jsons/
-*.joblib
-
-# Runtime generated files
-prompt.txt
-response.txt
+# Virtual environments
+.venv/
+venv/
 
 # IDE temp files
 tempCodeRunnerFile.py
@@ -25,3 +16,7 @@ __pycache__/
 *.pyc
 *.pyo
 .env
+
+# Frontend
+frontend/node_modules/
+frontend/dist/

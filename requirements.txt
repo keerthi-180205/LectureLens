@@ -1,10 +1,7 @@
-openai-whisper
-pandas
-scikit-learn
-numpy
-joblib
-requests
-fastapi
-uvicorn
-streamlit
-pydantic
+youtube-transcript-api>=1.2,<2
+yt-dlp                    # keep this one up to date: old versions stop working with YouTube
+chromadb>=1.0,<2
+requests>=2.31
+fastapi>=0.110
+uvicorn>=0.29
+pydantic>=2.6

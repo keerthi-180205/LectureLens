@@ -1,0 +1,32 @@
+{
+  "course_id": "PLE2L2HDWkXHIgq8LDp-KxXuLGyzJS4eft",
+  "note": "Lessons were chosen from the video titles. Spans (in seconds) were read from the captions and have not been checked against the video.",
+  "questions": [
+    {"question": "Why should I learn Java?", "lessons": [1]},
+    {"question": "How do I install the JDK?", "lessons": [2]},
+    {"question": "How do I write comments in Java?", "lessons": [3]},
+    {"question": "What are the naming conventions for classes and variables?", "lessons": [3]},
+    {"question": "What is an identifier?", "lessons": [4], "span": [1060, 1200]},
+    {"question": "Which primitive data types does Java have?", "lessons": [4]},
+    {"question": "What is the difference between widening and narrowing casting?", "lessons": [5], "span": [690, 900]},
+    {"question": "How do I read input from the keyboard?", "lessons": [7]},
+    {"question": "When should I use nextInt instead of nextLine?", "lessons": [7], "span": [630, 690]},
+    {"question": "What does the increment operator do?", "lessons": [8], "span": [320, 420]},
+    {"question": "What are bitwise operators?", "lessons": [8], "span": [1270, 1330]},
+    {"question": "What are escape sequences?", "lessons": [11]},
+    {"question": "How can I compare two strings?", "lessons": [11, 16]},
+    {"question": "How does an if else statement work?", "lessons": [12]},
+    {"question": "Why do we write break inside a switch case?", "lessons": [13]},
+    {"question": "What is a for each loop?", "lessons": [14]},
+    {"question": "What is the difference between while and do while?", "lessons": [15]},
+    {"question": "How do I build an ATM machine program?", "lessons": [17, 18]},
+    {"question": "How do I declare a two dimensional array?", "lessons": [19]},
+    {"question": "How do I find the length of an array?", "lessons": [19]},
+    {"question": "How do I train a neural network?", "lessons": []},
+    {"question": "What is the capital of France?", "lessons": []},
+    {"question": "How do I cook biryani?", "lessons": []},
+    {"question": "Explain photosynthesis", "lessons": []},
+    {"question": "How do I centre a div using CSS?", "lessons": []},
+    {"question": "What is a Kubernetes pod?", "lessons": []}
+  ]
+}

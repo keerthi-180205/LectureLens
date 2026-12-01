@@ -1,152 +1,216 @@
-# RAG-Based AI Teaching Assistant
+# LectureLens
 
-A Retrieval-Augmented Generation (RAG) based system that enables students to locate exact explanations of concepts within Java video lectures using semantic search and large language models.
+**A tutor for any YouTube course playlist.**
 
-This project converts unstructured video lectures into a searchable knowledge system for efficient learning and revision.
+Paste a YouTube playlist, ask a question, and watch the video from the moment it is explained.
+Then take a quiz, and see which lessons to revise.
 
-## Problem Statement
+Everything except YouTube itself (captions and video playback) runs on your own computer,
+using [Ollama](https://ollama.com) models.
 
-Students often struggle to find where specific concepts are explained in long video lectures. Revisiting entire videos for a single topic is inefficient and time-consuming, especially during revision.
+## What it does
 
-## System Workflow
+- **Ask:** a short English answer, plus buttons that play the matching moments
+- **Quiz:** multiple-choice questions written from a lesson, each linked to its explanation
+- **Weak topics:** lessons you score below 70% on, with the moments to watch again
 
-1. Video lectures are transcribed using OpenAI Whisper
-2. Transcripts are chunked and converted to vector embeddings using `bge-m3` model via Ollama
-3. When a student asks a question, it is embedded and compared against all chunks using cosine similarity
-4. The most relevant chunks are passed to `llama3.2` via Ollama to generate a helpful answer with video references and timestamps
-5. A FastAPI backend exposes the RAG pipeline as an API
-6. A Streamlit frontend lets students interact with the assistant via a web UI
+## How it works
 
-## Tech Stack
+```
+Playlist link -> captions -> 50-second overlapping chunks -> bge-m3 embeddings -> ChromaDB
 
-- Backend: FastAPI  
-- Frontend: Streamlit  
-- ML/NLP: Whisper, Ollama, bge-m3, LLaMA 3.2  
-- Vector Search: Cosine Similarity  
-- Language: Python
-  
-## Key Features
+Question -> meaning search + keyword search -> merged ranking -> gemma3:4b writes the answer
+Lesson   -> chosen chunks -> gemma3:4b writes questions -> results saved in SQLite
 
-- Semantic search across lecture content  
-- Timestamp-based answers with references  
-- Context-aware response generation  
-- Works with custom video datasets  
-- Interactive web interface using Streamlit  
-
-## Prerequisites
-
-- Python 3.8+
-- [ffmpeg](https://ffmpeg.org/download.html) installed and added to PATH
-- [Ollama](https://ollama.com/download) installed and running locally
-
-### Pull required Ollama models
-
-```bash
-ollama pull bge-m3
-ollama pull llama3.2
+Browser (React) -> FastAPI server, which also serves the built web page
 ```
 
-## Installation
+If even the closest chunk is not similar enough to the question, the tutor says the course
+does not cover it and the language model is not called. Each quiz question is answered a
+second time without the key, and dropped if the two answers differ.
+
+## Setup
+
+You need Python 3.10 or newer, [Node.js](https://nodejs.org) 22.18 or newer, and
+[Ollama](https://ollama.com/download).
+
+```bash
+python3 -m venv .venv
+```
+
+```bash
+source .venv/bin/activate
+```
 
 ```bash
 pip install -r requirements.txt
 ```
 
+```bash
+ollama pull bge-m3
+```
+
+```bash
+ollama pull gemma3:4b
+```
+
+Build the web page (repeat this after changing anything in `frontend/`):
+
+```bash
+npm --prefix frontend install
+```
+
+```bash
+npm --prefix frontend run build
+```
+
 ## Usage
 
-### Step 1 - Add video lectures
-Place all your video files inside the `data/videos/` folder.
-Video filenames should follow this format:
-```
-<Title>--<anything> #<number> - Brain Stack <anything>.mp4
-```
+Start the server:
 
-### Step 2 - Convert videos to MP3
 ```bash
-python core/video_to_mp3.py
+uvicorn api.main:app
 ```
-Extracts audio from each video and saves it as an MP3 in `data/audios/`.
 
-### Step 3 - Transcribe MP3s to JSON
+Open <http://127.0.0.1:8000>, choose **Import playlist**, and paste a playlist link. Start
+with a few lessons to check that it works.
+
+If port 8000 is already in use, pick another one and open that address instead:
+
 ```bash
-python core/mp3_to_json.py
+uvicorn api.main:app --port 8010
 ```
-Uses OpenAI Whisper (`medium` model) to transcribe each audio file and saves the transcript with timestamps into `data/jsons/`.
 
-### Step 4 - Generate Embeddings
+You can also import from the command line. Lessons already imported are skipped:
+
 ```bash
-python core/preprocess_json.py
+python -m core.ingest "https://www.youtube.com/playlist?list=YOUR_PLAYLIST_ID" --limit 3
 ```
-Reads all JSON transcripts, generates vector embeddings using `bge-m3` via Ollama, and saves everything as `data/embeddings.joblib`.
 
-### Step 5 - Start the API
+## Working on the web page
+
+For live reloading, keep the server running on port 8010 and start the development server
+in a second terminal. It prints the address to open:
+
 ```bash
-uvicorn api.main:app --reload
+npm --prefix frontend run dev
 ```
-Starts the FastAPI backend at `http://localhost:8000`.
 
-### Step 6 - Start the Frontend
-```bash
-python -m streamlit run frontend/app.py
-```
-Opens the Streamlit web UI where students can ask questions.
+If the server uses another port, set `API_URL`, for example
+`API_URL=http://127.0.0.1:8000`.
 
-## Output
+## Settings
 
-Example response generated by the system:
+Set any of these as environment variables. All are defined in [core/config.py](core/config.py).
 
-- Provides accurate answers based on lecture content  
-- Includes video reference  
-- Includes timestamp for quick navigation  
+| Variable | Default | Meaning |
+|---|---|---|
+| `TUTOR_ANSWER_MODEL` | `gemma3:4b` | Ollama model that writes answers and quizzes |
+| `TUTOR_EMBED_MODEL` | `bge-m3` | Ollama embedding model (re-import after changing it) |
+| `TUTOR_MIN_SIMILARITY` | `0.45` | Higher rejects more questions as "not in the course" |
+| `TUTOR_NUM_CTX` | `8192` | Context window of the answer model |
+| `TUTOR_FETCH_DELAY` | `10` | Seconds between caption downloads |
+| `TUTOR_DATA_DIR` | `data/` | Where captions, the index and quiz results are kept |
+| `OLLAMA_URL` | `http://localhost:11434` | Where Ollama is running |
 
-(Screenshot or demo will be added here)
+To change the chunk length, edit `CHUNK_SECONDS` and run the import with `--reindex`.
 
 ## API
 
-### POST /ask
+| Method and path | Body | Result |
+|---|---|---|
+| `POST /courses/import` | `{"url", "limit"?}` | Starts an import |
+| `GET /courses/import/status` | | Import progress |
+| `GET /courses` | | Imported courses and lessons |
+| `POST /ask` | `{"course_id", "question"}` | `{"found", "answer", "moments"}` |
+| `POST /quiz` | `{"course_id", "video_id", "count"?}` | Questions without answers |
+| `POST /quiz/{id}/submit` | `{"answers": [0, 2, 1]}` | Score and explanations |
+| `GET /progress/{course_id}` | | Scores per lesson, weakest first |
+| `GET /progress/{course_id}/summary` | | Quizzes taken, answers right, weak lessons |
 
-**Request:**
-```json
-{
-  "question": "What is method overloading?"
-}
+Interactive documentation is at `/docs` on the server.
+
+## Testing
+
+The Python tests run offline, with the language models and YouTube replaced by stand-ins:
+
+```bash
+pip install -r requirements-dev.txt
 ```
 
-**Response:**
-```json
-{
-  "answer": "Method overloading allows multiple methods with the same name but different parameters...",
-  "references": [
-    {
-      "video": "23",
-      "title": "Method Overloading",
-      "timestamp": "0:10-0:13"
-    }
-  ]
-}
+```bash
+pytest
 ```
 
-## Project Structure
+Type-check the web page and test its helper functions:
 
-```
-rag-based-ai/
-├── api/
-│   └── main.py              # FastAPI backend
-├── core/
-│   ├── video_to_mp3.py      # Step 2: Convert videos to MP3
-│   ├── mp3_to_json.py       # Step 3: Transcribe MP3s to JSON
-│   ├── preprocess_json.py   # Step 4: Generate embeddings
-│   ├── process_incoming.py  # Ollama API helpers
-│   └── rag_pipeline.py      # RAG logic
-├── data/
-│   ├── videos/              # Place your video files here (not pushed to git)
-│   ├── audios/              # Generated MP3 files (not pushed to git)
-│   ├── jsons/               # Generated transcript JSON files (not pushed to git)
-│   └── embeddings.joblib    # Generated embeddings (not pushed to git)
-├── frontend/
-│   └── app.py               # Streamlit web UI
-├── requirements.txt
-└── README.md
+```bash
+npm --prefix frontend run typecheck
 ```
 
-> `data/` folder contents are not pushed to git as they are generated locally from your own data.
+```bash
+npm --prefix frontend test
+```
+
+## Measuring search quality
+
+[evaluation/questions.json](evaluation/questions.json) holds questions about one Java course,
+each with the lesson that answers it. After importing that course:
+
+```bash
+python -m evaluation.run
+```
+
+Result on the first 19 lessons of a 50-lesson Java course taught in Kannada, with English
+questions (20 covered by the course, 6 unrelated):
+
+| Search | Right lesson first | Right lesson in top 5 | Labelled moment in top 5 | Unrelated rejected |
+|---|---|---|---|---|
+| Meaning only | 17/20 | 20/20 | 5/5 | 4/6 |
+| Keywords only | 12/20 | 15/20 | 0/5 | not measured |
+| Combined (used by the app) | 20/20 | 20/20 | 4/5 | 4/6 |
+
+Read these with care. The set is small. Lesson titles are in English and are part of the
+searched text, which makes finding the right lesson easier. The moments were labelled from
+captions without checking the video. The table measures search only, not whether the written
+answers or quiz questions are correct.
+
+## Project structure
+
+```
+core/
+  config.py     settings
+  youtube.py    playlist listing and caption download
+  chunking.py   captions to timed chunks
+  ollama.py     calls to the local models
+  store.py      ChromaDB and course files
+  ingest.py     the import steps
+  search.py     meaning + keyword search
+  answer.py     question answering
+  quiz.py       quiz writing and marking
+  progress.py   quiz results and weak topics
+api/main.py     FastAPI server
+frontend/       React + TypeScript web page, built with Vite
+  src/App.tsx       layout and shared state
+  src/pages/        Ask, Quiz and Weak Topics
+  src/components/   sidebar, video moments, progress panel, import dialog
+  src/api.ts        calls to the server
+evaluation/     search quality measurement
+tests/          Python tests
+data/           created on your computer; never committed
+```
+
+## Limitations
+
+- Videos without captions are skipped. Transcribing them is not built yet.
+- Captions are downloaded with an unofficial library. YouTube may block it, especially from
+  cloud servers, and changes on YouTube's side can break it. Read YouTube's terms of service
+  before offering this to other people.
+- Quiz instructions assume a programming course.
+- Questions the model gets stuck on or writes badly are skipped, so a quiz can take a few
+  minutes and still contain fewer questions than requested.
+- Answers and quiz questions are written by a small local model and can be wrong,
+  particularly when captions are automatic or not in English.
+- The models need a few gigabytes of free memory. If Ollama reports that the model stopped
+  unexpectedly, close other programs or choose a smaller model.
+- One student per installation, and no sign-in. Keep the server on your own computer.
