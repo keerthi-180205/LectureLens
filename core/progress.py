@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS attempts (
     course_id TEXT NOT NULL,
     video_id TEXT NOT NULL,
     start INTEGER NOT NULL,
+    idea TEXT,
     correct INTEGER NOT NULL,
     moment TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -32,6 +33,9 @@ def _database():
     connection = sqlite3.connect(config.DATA_DIR / "progress.db", timeout=10)
     try:
         connection.executescript(_SCHEMA)
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(attempts)")}
+        if "idea" not in columns:  # a database made before ideas were tracked
+            connection.execute("ALTER TABLE attempts ADD COLUMN idea TEXT")
         with connection:  # commits on success, rolls back on error
             yield connection
     finally:
@@ -58,27 +62,35 @@ def record_results(quiz: dict, correct: list[bool]) -> bool:
         if not changed:
             return False
         db.executemany(
-            "INSERT INTO attempts (course_id, video_id, start, correct, moment) "
-            "VALUES (?, ?, ?, ?, ?)",
-            [(quiz["course_id"], q["moment"]["video_id"], q["moment"]["start"], int(ok),
-              json.dumps(q["moment"])) for q, ok in zip(quiz["questions"], correct)],
+            "INSERT INTO attempts (course_id, video_id, start, idea, correct, moment) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            [(quiz["course_id"], q["moment"]["video_id"], q["moment"]["start"],
+              q["moment"].get("idea"), int(ok), json.dumps(q["moment"]))
+             for q, ok in zip(quiz["questions"], correct)],
         )
     return True
 
 
-def _latest(course_id: str) -> list[tuple[str, int, bool, dict]]:
-    """The newest result for every moment the student has been asked about."""
+def _latest(course_id: str) -> list[tuple[str, int | str, bool, dict]]:
+    """The newest result for every idea the student has been asked about.
+
+    Quizzes made before ideas were tracked identified a question by its moment (start time).
+    """
     with _database() as db:
         rows = db.execute(
-            "SELECT video_id, start, correct, moment FROM attempts WHERE id IN "
-            "(SELECT MAX(id) FROM attempts WHERE course_id = ? GROUP BY video_id, start)",
+            "SELECT video_id, start, idea, correct, moment FROM attempts WHERE id IN "
+            "(SELECT MAX(id) FROM attempts WHERE course_id = ? "
+            "GROUP BY video_id, COALESCE(idea, CAST(start AS TEXT)))",
             (course_id,),
         ).fetchall()
-    return [(video, start, bool(ok), json.loads(moment)) for video, start, ok, moment in rows]
+    return [(video, idea or start, bool(ok), json.loads(moment))
+            for video, start, idea, ok, moment in rows]
 
 
-def missed_starts(course_id: str, video_id: str) -> set[int]:
-    return {start for video, start, ok, _ in _latest(course_id) if video == video_id and not ok}
+def missed_keys(course_id: str, video_id: str | None = None) -> set[int | str]:
+    """What was answered wrongly last time: idea texts, or start times for older quizzes."""
+    return {key for video, key, ok, _ in _latest(course_id)
+            if not ok and video_id in (None, video)}
 
 
 def summary(course_id: str) -> dict:
@@ -117,5 +129,5 @@ def report(course_id: str) -> list[dict]:
     for lesson in lessons.values():
         lesson["score"] = lesson["correct"] / lesson["answered"]
         lesson["weak"] = lesson["score"] < WEAK_BELOW
-        lesson["revise"].sort(key=lambda m: m["start"])
+        lesson["revise"].sort(key=lambda m: (m["start"], m.get("idea") or ""))
     return sorted(lessons.values(), key=lambda x: (x["score"], x["video_number"]))

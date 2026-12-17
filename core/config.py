@@ -14,6 +14,17 @@ ANSWER_MODEL = os.getenv("TUTOR_ANSWER_MODEL", "gemma3:4b")
 NUM_CTX = int(os.getenv("TUTOR_NUM_CTX", "8192"))
 MAX_REPLY_TOKENS = 600
 
+# Who writes answers, lesson outlines and quizzes: "ollama" (local, the default), "gemini" or
+# "claude" (both hosted: the key or login is read from the environment, never from this code).
+# Search embeddings always come from the local embedding model.
+LLM_PROVIDER = os.getenv("TUTOR_LLM_PROVIDER", "ollama").lower()
+# "gemini-pro-latest" is Google's alias for its newest Pro model; name an exact model to pin it.
+GEMINI_MODEL = os.getenv("TUTOR_GEMINI_MODEL", "gemini-pro-latest")
+CLAUDE_MODEL = os.getenv("TUTOR_CLAUDE_MODEL", "claude-opus-5-5")
+CLAUDE_EFFORT = os.getenv("TUTOR_CLAUDE_EFFORT", "medium")  # low, medium, high, xhigh or max
+# When Claude declines a request, let the API retry it on a fallback model. "0" turns it off.
+CLAUDE_FALLBACKS = os.getenv("TUTOR_CLAUDE_FALLBACKS", "1") != "0"
+
 # Transcript chunking, in seconds.
 CHUNK_SECONDS = 50
 OVERLAP_SECONDS = 10

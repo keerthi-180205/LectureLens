@@ -690,6 +690,7 @@ pre code {
 
 select,
 input[type="number"],
+.quiz-setup input,
 .dialog input {
   width: 100%;
   padding: 9px 11px;
@@ -1084,4 +1085,21 @@ legend {
   * {
     scroll-behavior: auto !important;
   }
+}
+
+.mode-toggle {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.chip.active {
+  border-color: var(--navy);
+  background: var(--navy);
+  color: #fff;
+}
+
+.chip.active:hover:not(:disabled) {
+  border-color: var(--navy);
+  background: var(--navy);
 }

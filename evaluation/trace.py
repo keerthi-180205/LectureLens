@@ -11,7 +11,7 @@ import argparse
 import math
 import time
 
-from core import answer, chunking, config, ollama, search, store
+from core import answer, chunking, config, llm, ollama, search, store
 
 
 def where(chunk: dict) -> str:
@@ -113,10 +113,10 @@ def main(argv: list[str] | None = None):
     print("   " + prompt[:420].replace("\n", "\n   ") + "\n   ...")
 
     if args.ask:
-        heading(7, f"the model's reply ({config.ANSWER_MODEL})")
+        heading(7, f"the model's reply ({llm.model_name()})")
         started = time.time()
         try:
-            reply = ollama.generate(prompt, answer.SYSTEM)
+            reply = llm.generate(prompt, answer.SYSTEM)
         except ollama.OllamaError as error:
             raise SystemExit(f"The model could not be used: {error}")
         print(f"({time.time() - started:.0f} seconds)\n{reply}")

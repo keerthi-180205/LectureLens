@@ -1,6 +1,6 @@
 """Answer a question from the course, and say where in the videos it is explained."""
 
-from core import chunking, ollama, search, youtube
+from core import chunking, llm, search, youtube
 
 NOT_COVERED = "That does not seem to be covered in this course."
 ONLY_RELATED = ("I could not get a clear answer from the lecture. "
@@ -45,7 +45,7 @@ def ask(course_id: str, question: str) -> dict:
     if not chunks:
         return {"found": False, "answer": NOT_COVERED, "moments": []}
 
-    reply = ollama.generate(build_prompt(question, chunks), SYSTEM)
+    reply = llm.generate(build_prompt(question, chunks), SYSTEM)
     found = "NOT_FOUND" not in reply
     return {
         "found": found,

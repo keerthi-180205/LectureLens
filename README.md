@@ -11,7 +11,8 @@ using [Ollama](https://ollama.com) models.
 ## What it does
 
 - **Ask:** a short English answer, plus buttons that play the matching moments
-- **Quiz:** multiple-choice questions written from a lesson, each linked to its explanation
+- **Quiz:** multiple-choice questions about a whole lesson, or about one topic across the
+  course, each linked back to the lesson that teaches the idea
 - **Weak topics:** lessons you score below 70% on, with the moments to watch again
 
 ## How it works
@@ -105,7 +106,12 @@ Set any of these as environment variables. All are defined in [core/config.py](c
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `TUTOR_ANSWER_MODEL` | `gemma3:4b` | Ollama model that writes answers and quizzes |
+| `TUTOR_LLM_PROVIDER` | `ollama` | Who writes answers, lesson outlines and quizzes: `ollama` (local), `gemini` or `claude` (hosted) |
+| `TUTOR_ANSWER_MODEL` | `gemma3:4b` | Ollama model used when the provider is `ollama` |
+| `TUTOR_GEMINI_MODEL` | `gemini-pro-latest` | Gemini model used when the provider is `gemini` (name an exact model to pin it) |
+| `TUTOR_CLAUDE_MODEL` | `claude-opus-5-5` | Claude model used when the provider is `claude` |
+| `TUTOR_CLAUDE_EFFORT` | `medium` | How hard Claude thinks: `low`, `medium`, `high`, `xhigh` or `max` |
+| `TUTOR_CLAUDE_FALLBACKS` | `1` | `0` stops the API retrying a declined request on a fallback model |
 | `TUTOR_EMBED_MODEL` | `bge-m3` | Ollama embedding model (re-import after changing it) |
 | `TUTOR_MIN_SIMILARITY` | `0.45` | Higher rejects more questions as "not in the course" |
 | `TUTOR_NUM_CTX` | `8192` | Context window of the answer model |
@@ -115,6 +121,34 @@ Set any of these as environment variables. All are defined in [core/config.py](c
 
 To change the chunk length, edit `CHUNK_SECONDS` and run the import with `--reindex`.
 
+### Using a hosted model instead of the local one (optional)
+
+Search always uses the local embedding model. Only the step that writes answers, lesson
+outlines and quizzes can move to a hosted model. Lesson captions and questions are then sent to
+the provider, and calls may cost money, so check the provider's data terms for your plan first.
+Keep the key in your terminal: never put it in the code or in a file that is committed.
+
+Gemini:
+
+```bash
+pip install google-genai
+```
+
+Save the key once. It asks for it with a hidden prompt and keeps it in a private file in your
+home folder (`~/.config/lecturelens/gemini_key`, readable only by you), then checks that it works
+and lists the models you can use. You can also set `GEMINI_API_KEY` in your terminal instead.
+
+```bash
+python -m core.gemini --save-key
+```
+
+```bash
+TUTOR_LLM_PROVIDER=gemini TUTOR_GEMINI_MODEL=<a model from the list> uvicorn api.main:app
+```
+
+Claude works the same way with `pip install anthropic`, a login (`ant auth login`) or
+`ANTHROPIC_API_KEY`, and `TUTOR_LLM_PROVIDER=claude`.
+
 ## API
 
 | Method and path | Body | Result |
@@ -123,7 +157,7 @@ To change the chunk length, edit `CHUNK_SECONDS` and run the import with `--rein
 | `GET /courses/import/status` | | Import progress |
 | `GET /courses` | | Imported courses and lessons |
 | `POST /ask` | `{"course_id", "question"}` | `{"found", "answer", "moments"}` |
-| `POST /quiz` | `{"course_id", "video_id", "count"?}` | Questions without answers |
+| `POST /quiz` | `{"course_id", "video_id" or "topic", "count"?}` | Questions without answers |
 | `POST /quiz/{id}/submit` | `{"answers": [0, 2, 1]}` | Score and explanations |
 | `GET /progress/{course_id}` | | Scores per lesson, weakest first |
 | `GET /progress/{course_id}/summary` | | Quizzes taken, answers right, weak lessons |
@@ -183,10 +217,14 @@ core/
   youtube.py    playlist listing and caption download
   chunking.py   captions to timed chunks
   ollama.py     calls to the local models
+  gemini.py     calls to the hosted Gemini model (optional)
+  claude.py     calls to the hosted Claude model (optional)
+  llm.py        picks the local or a hosted model for writing text
   store.py      ChromaDB and course files
   ingest.py     the import steps
   search.py     meaning + keyword search
   answer.py     question answering
+  outline.py    the ideas each lesson teaches (kept on disk, used by quizzes)
   quiz.py       quiz writing and marking
   progress.py   quiz results and weak topics
 api/main.py     FastAPI server

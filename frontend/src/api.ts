@@ -52,8 +52,12 @@ export const api = {
     request<ImportStatus>("/courses/import", { url, limit }),
   ask: (course_id: string, question: string) =>
     request<Reply>("/ask", { course_id, question }, 620),
-  createQuiz: (course_id: string, video_id: string, count: number) =>
-    request<Quiz>("/quiz", { course_id, video_id, count }, 1800),
+  /** A quiz about one whole lesson (`video_id`), or about a topic across the lessons. */
+  createQuiz: (
+    course_id: string,
+    target: { video_id: string } | { topic: string },
+    count: number,
+  ) => request<Quiz>("/quiz", { course_id, ...target, count }, 1800),
   submitQuiz: (quizId: string, answers: number[]) =>
     request<Marked>(`/quiz/${id(quizId)}/submit`, { answers }),
   report: (courseId: string) => request<LessonReport[]>(`/progress/${id(courseId)}`),

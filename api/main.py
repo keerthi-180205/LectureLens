@@ -5,7 +5,7 @@ import threading
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from core import answer, config, ingest, ollama, progress, quiz, store, youtube
 
@@ -39,9 +39,17 @@ class AskRequest(BaseModel):
 
 
 class QuizRequest(BaseModel):
+    """A quiz about one whole lesson (video_id) or about a topic across lessons (topic)."""
     course_id: str
-    video_id: str
+    video_id: str | None = None
+    topic: str | None = Field(default=None, max_length=100)
     count: int = Field(default=3, ge=1, le=10)
+
+    @model_validator(mode="after")
+    def lesson_or_topic(self):
+        if bool(self.video_id) == bool(self.topic and self.topic.strip()):
+            raise ValueError("Send either video_id or topic.")
+        return self
 
 
 class SubmitRequest(BaseModel):
@@ -114,7 +122,7 @@ def ask(body: AskRequest):
 def create_quiz(body: QuizRequest):
     require_course(body.course_id)
     try:
-        return quiz.create(body.course_id, body.video_id, body.count)
+        return quiz.create(body.course_id, body.video_id, body.count, topic=body.topic)
     except quiz.QuizError as error:
         raise HTTPException(422, str(error))
 

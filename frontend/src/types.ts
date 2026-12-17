@@ -21,6 +21,8 @@ export interface Moment {
   end: number;
   time: string;
   url: string;
+  /** Set for a quiz idea: the link then opens the whole lesson, not one moment. */
+  idea?: string;
 }
 
 export interface Reply {
@@ -32,6 +34,8 @@ export interface Reply {
 export interface Quiz {
   id: string;
   questions: { question: string; options: string[] }[];
+  /** The lessons the questions were taken from. */
+  lessons?: { video_number: number; video_title: string }[];
 }
 
 export interface Marked {

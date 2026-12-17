@@ -20,3 +20,7 @@ __pycache__/
 # Frontend
 frontend/node_modules/
 frontend/dist/
+
+before.json
+gemini-*.json
+*-data.tar.gz

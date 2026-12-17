@@ -44,9 +44,35 @@ def writer(monkeypatch):
     reply(answer_index=4),
     reply(answer_index="0"),
     reply(question="  "),
+    reply(question="What does the code snippet print?"),
+    reply(question="What is the purpose of the loop in the provided exercise?"),
+    reply(question="What does the speaker say about loops?"),
+    reply(question="What is the primary purpose of the Scanner class in this program?"),
+    reply(question="To get a name, the code first uses Scanner. What is its purpose?"),
+    reply(options=["A. do while", "B. while", "C. for", "D. none"]),
+    reply(options=["do while", "while", "for", "B A switch runs one block"]),
+    reply(question="What is the initial task suggested in the tutorial?"),
+    reply(question="What is the purpose of a variable named 'deposit' in the described program?"),
+    reply(explanation="Option 2 is right because the condition is checked afterwards."),
+    reply(explanation="The answer is (b) because the body runs once."),
 ])
 def test_unsound_questions_are_rejected(bad):
     assert quiz.parse_question(bad) is None
+
+
+def test_sound_questions_are_kept():
+    assert quiz.parse_question(reply())["question"] == "Which loop runs at least once?"
+    plain = reply(question="Which statement skips to the next pass of a loop?",
+                  explanation="Continue jumps to the next pass, unlike break which leaves.")
+    assert quiz.parse_question(plain) is not None
+
+
+def test_a_complete_question_can_be_accepted_even_if_marked_unusable(monkeypatch):
+    assert quiz.parse_question(reply(usable=False)) is None
+    monkeypatch.setattr(quiz, "TRUST_USABLE", False)
+    assert quiz.parse_question(reply(usable=False)) is not None
+    # the other checks still apply
+    assert quiz.parse_question(reply(usable=False, options=["a", "b", "c"])) is None
 
 
 def test_shuffle_keeps_the_right_answer():

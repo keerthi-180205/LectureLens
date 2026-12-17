@@ -14,7 +14,7 @@ function Player({ moment, onClose }: { moment: Moment; onClose: () => void }) {
     <div className="player" ref={box}>
       <iframe
         src={`${source}?start=${moment.start}&autoplay=1&rel=0`}
-        title={`Lesson ${moment.video_number} from ${moment.time}`}
+        title={moment.idea ? `Lesson ${moment.video_number}` : `Lesson ${moment.video_number} from ${moment.time}`}
         allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
         // YouTube refuses to play embedded videos without a referrer.
         referrerPolicy="strict-origin-when-cross-origin"
@@ -49,9 +49,11 @@ export default function Moments({ moments, active }: { moments: Moment[]; active
       <ul className="moments">
         {moments.map((m) => {
           const current =
-            playing?.moment.video_id === m.video_id && playing.moment.start === m.start;
+            playing?.moment.video_id === m.video_id &&
+            playing.moment.start === m.start &&
+            playing.moment.idea === m.idea;
           return (
-            <li key={`${m.video_id}-${m.start}`}>
+            <li key={`${m.video_id}-${m.start}-${m.idea ?? ""}`}>
               <button
                 className={current ? "moment current" : "moment"}
                 onClick={() => setPlaying({ moment: m, request: Date.now() })}
@@ -61,7 +63,13 @@ export default function Moments({ moments, active }: { moments: Moment[]; active
                   {m.time}
                 </span>
                 <span className="moment-title">
-                  <strong>Lesson {m.video_number}</strong> {m.video_title}
+                  {m.idea ? (
+                    m.idea
+                  ) : (
+                    <>
+                      <strong>Lesson {m.video_number}</strong> {m.video_title}
+                    </>
+                  )}
                 </span>
               </button>
             </li>

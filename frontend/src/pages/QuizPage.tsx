@@ -16,7 +16,9 @@ interface Props {
 export default function QuizPage({ course, lessons, active, onSubmitted }: Props) {
   const [lesson, setLesson] = useState("");
   const [count, setCount] = useState(3);
-  const [quiz, setQuiz] = useState<(Quiz & { requested: number }) | null>(null);
+  const [mode, setMode] = useState<"lesson" | "topic">("lesson");
+  const [topic, setTopic] = useState("");
+  const [quiz, setQuiz] = useState<(Quiz & { requested: number; byTopic: boolean }) | null>(null);
   const [chosen, setChosen] = useState<Record<number, number>>({});
   const [marked, setMarked] = useState<Marked | null>(null);
   const [busy, setBusy] = useState<"" | "writing" | "checking">("");
@@ -31,7 +33,9 @@ export default function QuizPage({ course, lessons, active, onSubmitted }: Props
     setMarked(null);
     setChosen({});
     try {
-      setQuiz({ ...(await api.createQuiz(course.id, lessonId, count)), requested: count });
+      const target = mode === "topic" ? { topic: topic.trim() } : { video_id: lessonId };
+      const made = await api.createQuiz(course.id, target, count);
+      setQuiz({ ...made, requested: count, byTopic: mode === "topic" });
     } catch (error) {
       setProblem(messageOf(error));
     } finally {
@@ -60,19 +64,48 @@ export default function QuizPage({ course, lessons, active, onSubmitted }: Props
         <CardHeading
           icon={<CircleCheckBig size={24} />}
           title="Take a Quiz"
-          subtitle="Questions are written from the lesson you choose."
+          subtitle="Be quizzed on a whole lesson, or on one topic across the course."
         />
+        <div className="mode-toggle" role="group" aria-label="Quiz type">
+          {(["lesson", "topic"] as const).map((option) => (
+            <button
+              key={option}
+              type="button"
+              className={mode === option ? "chip active" : "chip"}
+              aria-pressed={mode === option}
+              disabled={busy !== ""}
+              onClick={() => setMode(option)}
+            >
+              {option === "lesson" ? "By lesson" : "By topic"}
+            </button>
+          ))}
+        </div>
         <div className="quiz-setup">
-          <label>
-            Lesson
-            <select value={lessonId} onChange={(e) => setLesson(e.target.value)}>
-              {lessons.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.number}. {v.title}
-                </option>
-              ))}
-            </select>
-          </label>
+          {mode === "lesson" ? (
+            <label>
+              Lesson
+              <select value={lessonId} onChange={(e) => setLesson(e.target.value)}>
+                {lessons.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.number}. {v.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <label>
+              Topic
+              <input
+                value={topic}
+                maxLength={100}
+                placeholder="For example: switch statement"
+                onChange={(e) => setTopic(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && topic.trim().length > 1 && busy === "") void create();
+                }}
+              />
+            </label>
+          )}
           <label>
             Questions
             <select value={count} onChange={(e) => setCount(Number(e.target.value))}>
@@ -81,16 +114,34 @@ export default function QuizPage({ course, lessons, active, onSubmitted }: Props
               ))}
             </select>
           </label>
-          <button className="button primary" onClick={create} disabled={busy !== ""}>
+          <button
+            className="button primary"
+            onClick={create}
+            disabled={busy !== "" || (mode === "topic" && topic.trim().length < 2)}
+          >
             Create quiz
           </button>
         </div>
-        {busy === "writing" && <Loading text="Writing questions… this can take a minute or two." />}
+        {busy === "writing" && (
+          <Loading
+            text={
+              mode === "topic"
+                ? "Finding the lessons and writing questions… the first time for a lesson this can take several minutes."
+                : "Writing questions… the first quiz on a lesson can take a few minutes."
+            }
+          />
+        )}
         <ErrorNote message={problem} />
       </section>
 
       {quiz && !marked && (
         <form className="card" onSubmit={submit}>
+          {quiz.byTopic && quiz.lessons && quiz.lessons.length > 0 && (
+            <p className="muted small">
+              Questions come from{" "}
+              {quiz.lessons.map((l) => `Lesson ${l.video_number}: ${l.video_title}`).join("; ")}.
+            </p>
+          )}
           {quiz.questions.length < quiz.requested && (
             <p className="notice short-quiz">
               Only {quiz.questions.length} of {quiz.requested} questions could be written this
