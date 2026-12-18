@@ -2,6 +2,7 @@
 
 A guide for understanding this project well enough to explain it end to end in an interview,
 and for learning how to read any codebase (for example, before Google Summer of Code).
+Last updated 18 December 2026, after the quiz redesign and the hosted-model providers.
 
 Line numbers like `core/search.py:73` point to the start of a function. If a file changes,
 search for the function name instead.
@@ -38,13 +39,17 @@ and watch the video from the exact moment it is explained. Then take a quiz, and
 lessons you should revise.
 
 ## Your 60-second pitch
-> LectureLens is a local AI tutor for YouTube courses. You paste a playlist, and it downloads
-> the captions, splits them into 50-second pieces and indexes them with embeddings in a vector
-> database. When you ask a question, it combines semantic search and keyword search, sends the
-> best passages to a small local language model, and shows a short answer with links to the
-> exact video moments. It also writes quizzes from the lessons and tracks weak topics. It runs
-> on my laptop with Ollama. I tested it on a 50-lesson Java course taught in Kannada, where
-> English questions find the right lesson first in 20 of 20 test questions.
+> LectureLens is a tutor for YouTube courses that runs on my own computer. You paste a playlist,
+> and it downloads the captions, splits them into 50-second pieces and indexes them with
+> embeddings in a vector database. When you ask a question, it combines semantic search and
+> keyword search, gives the best passages to a language model, and shows a short answer with
+> links to the exact video moments. It also writes quizzes, either about a whole lesson or about
+> one topic, and tracks which lessons you are weak in. The model that writes the text is a
+> setting: a small local model by default, or a hosted one. On my 20 test questions that the course
+> covers, English questions found the right lesson first 20 times out of 20 on a Kannada course. I measured
+> quiz quality too: with a small local model about 79% of attempts gave a question that passed
+> my checks, and with a hosted model 84 to 100% on three courses. I read samples by hand, and
+> some answer keys were still doubtful, so I treat the numbers as evidence, not proof.
 
 ## What you built, and what you used
 
@@ -52,9 +57,10 @@ lessons you should revise.
 |---|---|
 | The import pipeline and chunking | `yt-dlp`, `youtube-transcript-api` |
 | Hybrid search (merging two rankings) | ChromaDB (vector search), `bge-m3` (embeddings) |
-| Prompts, answer and quiz logic | Gemma 3 4B through Ollama |
+| Prompts, answers, lesson outlines and quizzes | Gemma 3 4B through Ollama; optionally Gemini or Claude through an API |
+| The provider switch, rate-limit handling, key storage | `google-genai`, `anthropic` (optional packages) |
 | The API, progress tracking, web page | FastAPI, SQLite, React |
-| The evaluation and tests | `pytest`, Node's test runner |
+| The evaluation, the quiz test script and tests | `pytest`, Node's test runner |
 
 Be clear about this in interviews. "I built a RAG application using these tools" is honest and
 strong. "I built a language model" is not true.
@@ -63,17 +69,24 @@ strong. "I built a language model" is not true.
 
 | Fact | Value |
 |---|---|
-| Test course | 50 lessons, Kannada, automatic captions |
-| Imported | 19 lessons, about 5.5 hours, 488 chunks |
-| Chunk size | 50 seconds, with 10 seconds of overlap |
+| Main test course | 50 lessons, Kannada, automatic captions. 19 imported (about 5.5 hours, 488 chunks) |
+| Other courses tried | 6 lessons of an English Python course, 6 of a Hindi Python course (both automatic captions) |
+| Chunk size | 50 seconds, with 10 seconds of overlap (not tuned) |
 | Search | 30 candidates from each method, best 5 kept, at most 3 per lesson |
 | "Not in the course" cutoff | similarity below 0.45 |
 | Correct lesson ranked first | 20/20 hybrid, 17/20 vector only, 12/20 keyword only |
 | Correct moment in top 5 | 4/5 labelled moments |
 | Unrelated questions rejected | 4/6 |
+| Quiz attempts that passed the checks, Kannada course, local Gemma 4B | 12 to 19% at first, 25% after prompt fixes, **79%** with lesson-wide ideas |
+| Same, hosted Gemini 3.1 Flash-Lite | Kannada **97%** (29/30), English **100%** (36/36), Hindi **84%** (21/25) |
+| Repeat detection | questions that mean the same score 0.81 to 0.91 (cosine); different ones 0.78 or less. Threshold 0.8 |
 | API endpoints | 8 |
-| Tests | 61 Python, 6 frontend |
-| Speed on a 4 GB GPU laptop | about 16 seconds per answer once the model is loaded |
+| Tests | 129 Python, 6 frontend |
+| Speed | about 16 seconds per answer with the local model on a 4 GB GPU laptop; 3 to 15 seconds per quiz attempt with Gemini on the free plan |
+
+**Always say what a pass rate means:** the question passed my checks (valid format, no reference to
+unseen things, and the model answered its own question the same way). It does not mean the
+question is good or correct. I read samples by hand and found doubtful keys in all models.
 
 ---
 
@@ -92,15 +105,19 @@ strong. "I built a language model" is not true.
    ingest.py   -> runs the import steps
    search.py   -> vector + keyword search, merged
    answer.py   -> question -> prompt -> model -> answer + moments
-   quiz.py     -> writes and marks quizzes
+   outline.py  -> the ideas each lesson teaches (kept on disk)
+   quiz.py     -> writes and marks quizzes (by lesson or by topic)
    progress.py -> quiz results, weak topics
-   ollama.py   -> talks to the local models
+   llm.py      -> picks who writes text: ollama.py, gemini.py or claude.py
+   ollama.py   -> local models (bge-m3 always; Gemma 3 by default)
    store.py    -> saves courses and chunks
         |
-        +--> Ollama (bge-m3 for numbers, Gemma 3 for text)
+        +--> Ollama     bge-m3 (embeddings), Gemma 3 4B (text, default)
+        +--> Gemini / Claude APIs (optional: text only)
         +--> ChromaDB   data/chroma/         the searchable chunks
         +--> JSON files data/courses/        playlists and lesson status
         +--> JSON files data/transcripts/    downloaded captions (a cache)
+        +--> JSON files data/outlines/       ideas per lesson, one file per model
         +--> SQLite     data/progress.db     quizzes and answers
 ```
 
@@ -140,7 +157,7 @@ naming in interviews: "separation of concerns".
 
 ## Flow 2: asking a question
 
-1. The page sends `POST /ask` with the course and question (`api/main.py:107`). The server
+1. The page sends `POST /ask` with the course and question (`api/main.py:115`). The server
    checks the question is 1 to 500 characters.
 2. `answer.ask` (`core/answer.py:42`) calls `search.search` (`core/search.py:73`):
    1. Embed the question.
@@ -150,26 +167,47 @@ naming in interviews: "separation of concerns".
    4. Merge the two rankings (reciprocal rank fusion).
    5. Keep the best 5, but at most 3 per lesson and no overlapping moments.
 3. `build_prompt` (`core/answer.py:34`) puts the 5 passages and the question into a prompt.
-4. `ollama.generate` (`core/ollama.py:60`) asks Gemma 3 for a short English answer.
+4. `llm.generate` (`core/llm.py:28`) asks the chosen model for a short English answer. By
+   default that is Gemma 3 through Ollama (`core/ollama.py:60`).
 5. If the reply contains `NOT_FOUND`, the page shows "closest moments" instead of an answer.
 6. The page shows the answer and the moments. Clicking one opens a YouTube player at that second.
 
 ## Flow 3: a quiz and the progress panel
 
-1. `POST /quiz` calls `quiz.create` (`core/quiz.py:131`).
-2. It loads the lesson's chunks. Moments you missed in an earlier quiz come first, then a
-   spread across the lesson. The first chunk is skipped, as it is usually a greeting.
-3. For each candidate chunk, `write_question` (`core/quiz.py:115`):
-   1. Asks the model for a question in a fixed JSON shape.
-   2. `parse_question` (`core/quiz.py:68`) checks it: four different options, a valid answer.
-   3. Shuffles the options (small models like to put the answer first).
-   4. `answer_agrees` (`core/quiz.py:53`) asks the model to answer its own question without
-      seeing the key. If the answers differ, the question is dropped.
-4. The quiz is saved in SQLite with the answers. The page gets the questions **without** answers.
-5. `POST /quiz/{id}/submit` marks it, saves each answer, and returns the score, explanations
-   and the video moments to revise.
-6. The progress panel counts the **latest** answer for each moment. A lesson below 70% is
-   "weak".
+A quiz is about **one whole lesson**, or about **one topic** (the page has "By lesson" and
+"By topic"). Questions are no longer written from a single 50-second moment: that gave generic
+and repeated questions. Instead the quiz works on the **ideas a lesson teaches**.
+
+1. `POST /quiz` takes `video_id` **or** `topic` (exactly one) and calls `quiz.create`
+   (`core/quiz.py:231`).
+2. **Lesson quiz:** `sources_for` (`core/quiz.py:180`) loads the lesson's chunks and asks
+   `outline.get` (`core/outline.py:102`) for its ideas.
+   - A lesson is far longer than the model can read at once (about 21,000 characters of Kannada
+     captions). So `outline.build` (`:67`) reads it in groups of 3 chunks (about 2 minutes),
+     asks the model to list up to 3 ideas each, and drops ideas that repeat an earlier one.
+   - The list is saved in `data/outlines/`, one file per model, so it is built only once.
+   - Ideas you missed in an earlier quiz come first, then a spread across the lesson.
+3. **Topic quiz:** `sources_for_topic` (`:197`) searches the course for the topic, takes the
+   lesson of the **best result** (a lesson covers one topic), and ranks that lesson's ideas by
+   how close they are to the topic. If the course does not cover it, you get "not covered".
+4. For each idea, `write_question` (`:163`) gives the model the lesson's captions for that
+   stretch plus a line `TEST THIS IDEA: ...`, and then:
+   1. the model returns a question in a fixed JSON shape;
+   2. `parse_question` (`:111`) checks it: four different options, a valid answer, and `flaw`
+      (`:100`) rejects questions that refer to things the student cannot see ("the code
+      snippet", "the lesson") and explanations that mention option numbers;
+   3. the options are shuffled (small models like to put the answer first);
+   4. `answer_agrees` (`:66`) asks the model to answer its own question without the key. If the
+      answers differ, the question is dropped.
+5. `create` also drops a question whose meaning repeats one already chosen: it compares embeddings
+   and rejects a cosine similarity of 0.8 or more (`SAME_QUESTION`).
+6. The quiz is saved in SQLite with the answers. The page gets the questions **without** answers.
+7. `POST /quiz/{id}/submit` marks it, saves each answer, and returns the score, explanations and
+   a **review link per question**: the whole lesson from the start, with the idea in words.
+8. The progress panel counts the **latest** answer for each idea. A lesson below 70% is "weak".
+
+If no ideas can be found (for example the model returns nothing), the quiz falls back to the old
+single-moment method, so a quiz never fails only because of the outline.
 
 ---
 
@@ -243,7 +281,7 @@ how Java casting works, and the captions did not say it.
 
 ## 9. Structured output
 For quizzes we need machine-readable output, so we pass a **JSON schema**
-(`SCHEMA`, `core/quiz.py:25`) and Ollama forces the reply into that shape. We still validate it
+(`SCHEMA`, `core/quiz.py:35`) and Ollama forces the reply into that shape. We still validate it
 (`parse_question`), because valid JSON is not the same as a good question.
 *Practise:* Why validate if the schema already forces the shape?
 
@@ -256,7 +294,9 @@ same mistake twice.
 Ollama runs open models on your own machine. Gemma 3 4B is about 4 billion parameters, shrunk
 to roughly 3.3 GB ("quantized"). A 4 GB GPU cannot hold all of it plus working memory, so about
 a third runs on the slower CPU. That is why answers take about 16 seconds.
-*Practise:* What are the trade-offs of local against a hosted model?
+A hosted model (Gemini or Claude) removes the memory problem and is much more accurate, but
+lecture text and questions leave your machine, calls cost money, and there are rate limits.
+*Practise:* What are the trade-offs of local against a hosted model? What did we measure?
 
 ## 12. Evaluation
 Search quality is measured with `evaluation/run.py`: for each question, did the right lesson come
@@ -265,6 +305,43 @@ only 26 questions; lesson titles are part of the searched text (an advantage); t
 were written from captions, not by watching the videos; and it measures search, not whether the
 written answers are correct.
 *Practise:* What would you add to make the evaluation convincing?
+
+## 13. Splitting a long text to fit the context window (map and reduce)
+A whole lesson is too long for the model's window. So the outline reads it in groups (map: each
+group gives a few ideas) and merges the results (reduce: remove repeats). The same idea is used
+for summarizing long documents.
+*Practise:* Why not paste the whole lesson in? (It does not fit, and long inputs make small models
+miss details.)
+
+## 14. Measuring repeats by meaning
+Two questions can be the same in other words. Exact text matching misses that. We embed each
+question and compare with cosine similarity. We **measured** where to cut: repeats scored 0.81 to
+0.91, different questions 0.78 or less, so the cutoff is 0.8. Inside one narrow topic everything
+looks similar (0.75 to 0.85), so the same method cannot separate ideas; it works for questions.
+*Practise:* Why is a cutoff chosen from data better than a guess?
+
+## 15. A provider switch
+`llm.generate` (`core/llm.py:28`) sends the request to Ollama, Gemini or Claude depending on
+`TUTOR_LLM_PROVIDER`. The rest of the app never knows which. Each provider turns its own errors
+into the same two exceptions, `OllamaError` (cannot be used) and `BadReply` (this one reply
+failed). This is the "adapter" pattern.
+*Practise:* What is the benefit? (Change the model with no other code change, and compare them.)
+
+## 16. Rate limits and keys
+Free hosted plans allow few requests per minute (15 for the model we used). `gemini.generate`
+(`core/gemini.py:146`) reads how long Google says to wait, waits, and tries again, but does
+not wait for a daily limit. It also sets a request timeout, because some busy models simply never
+answered. The API key is read from an environment variable or a private file (`KEY_FILE`,
+`core/gemini.py:19`) that only you can read; it is never in the project.
+*Practise:* Why is a key never put in the code or in Git?
+
+## 17. Why the quiz needs an honest evaluation
+A "pass rate" only says the checks passed. The model's blind check can agree with its own wrong
+key. So we also read samples by hand, and use blind grading sheets (the grader does not know which
+model wrote a question). One early sheet was flawed: repeats across versions made the grader mark
+"repeated" for reasons that had nothing to do with quality. Measuring is itself something to get
+right.
+*Practise:* What is a confounder, and which one did we hit?
 
 ---
 
@@ -311,21 +388,36 @@ Short: build a prompt, call the model, look for `NOT_FOUND`. Note that it return
 even when the model gives an answer, so the student can verify it.
 
 ## `core/quiz.py`
-The most defensive file: validate the model's JSON, shuffle options, double-check the key, skip
-stuck replies, ask for up to 3 times as many candidates as needed. Failure mode: yield is low
-(often only 2 of 3 questions), and questions can be repetitive.
+The most defensive file. Read it in this order: `parse_question` and `flaw` (what a valid question
+is), `write_question` (one checked question), `sources_for` and `sources_for_topic` (what to write
+questions from), then `create` (the loop, with repeat removal) and `submit`. Failure modes: the
+model's own `usable` flag used to reject most chunks (see Part 6), and wrong answer keys still get
+through, because the blind check can agree with a wrong key.
+
+## `core/outline.py`
+`build` (`:67`) turns a lesson into a list of ideas; `get` (`:102`) keeps it on disk (one file per
+model, with a version number so old ones are rebuilt). `similar` and `cosine` measure repeats.
+Note the fallback: no ideas means the quiz uses single moments.
+
+## `core/llm.py`, `core/ollama.py`, `core/gemini.py`, `core/claude.py`
+`llm.py` is 30 lines: choose the provider, forward the call. `gemini.py` shows what a real
+hosted client needs: a key from the environment or a private file, a timeout, waiting out
+per-minute limits (`_rate_limit_wait`, `:94`), readable errors (`_explain`, `:119`), a schema
+without limits the API does not take (`_simplify`, `:77`), and `python -m core.gemini` to list the
+models a key can use. `claude.py` is the same idea for Claude and is only tested with a fake client.
 
 ## `core/progress.py`
-SQLite. `record_results` (`:52`) marks a quiz submitted and saves the answers in **one
+SQLite. `record_results` (`:56`) marks a quiz submitted and saves the answers in **one
 transaction**, and refuses a second submission. A manual check with 12 simultaneous submits let
 exactly one through. (That check is not in the automated tests.)
-`_latest` (`:69`) uses `MAX(id) ... GROUP BY` to take the newest answer per moment.
+`_latest` (`:74`) uses `MAX(id) ... GROUP BY` to take the newest answer per **idea** (older
+quizzes were tracked by moment, so the table has both and an upgrade step adds the new column).
 
 ## `api/main.py`
 Thin on purpose. Pydantic models validate input (for example, a question must be 1 to 500
 characters). One global lock allows only one import at a time; its progress is kept in memory.
 The last lines serve the built React page, which **must come last** so it does not hide the
-API routes (`:146`).
+API routes (`:155`).
 
 ## `frontend/`
 Know these ideas, not every line:
@@ -348,7 +440,9 @@ Know these ideas, not every line:
 | `test_chunking_and_youtube.py` | Chunk edge cases, playlist link validation |
 | `test_search_and_ingest.py` | Search, "not covered", resumable and blocked imports |
 | `test_quiz_and_api.py` | Quiz rules, stuck replies, scoring, input validation, errors |
-| `test_evaluation.py`, `test_trace.py` | The measuring and trace tools |
+| `test_outline.py` | Ideas per lesson, caching, topic quizzes, repeats by meaning, progress by idea |
+| `test_gemini.py`, `test_claude.py` | Request shape, errors, rate-limit waiting, key file, provider switch (fake clients) |
+| `test_evaluation.py`, `test_trace.py`, `test_quiz_baseline.py` | The measuring tools |
 
 The tests run offline because the models and YouTube are replaced by fakes. Be ready to say what
 the tests do **not** cover: real model quality, and the React components.
@@ -370,6 +464,11 @@ the tests do **not** cover: real model quality, and the React components.
 | Self-written BM25 | A library | Small, and needed custom tokenising for Kannada | We must maintain it |
 | React + FastAPI | One framework | Clear separation, modern, matches the mockup | Two build systems |
 | Second "check" call in quizzes | None | Filters some wrong keys | Slower; not proof |
+| Quiz from a lesson's ideas | One 50-second moment per question | Questions cover the lesson and repeat less | An outline costs many model calls the first time |
+| Repeats removed by embedding similarity (0.8) | Exact text match | Catches reworded repeats; cutoff measured | Costs one embedding per question |
+| A provider switch (`llm.py`) | One fixed model | Compare models; hosted is far more accurate | Privacy, cost and rate limits with hosted models |
+| Key in a private file, not the code | Environment variable only | Works in every terminal tab, never committed | Plain text in your home folder |
+| Topic quiz uses one lesson | Mix lessons | In this course one video is one topic | A wrong best search result picks the wrong lesson |
 
 ---
 
@@ -402,6 +501,29 @@ what I changed.
 8. **A model flag that could not be trusted.** Quiz questions had a `usable` field, but the model
    often marked complete questions as not usable, so many replies were thrown away. Lesson:
    measure how often each filter rejects, then question the filter.
+9. **Only 12% of quiz attempts gave a usable question.** I wrote a test script and then a second
+   script that recorded why each attempt failed: 22 of 32 were refused by that flag. Reading the
+   four that passed, all had problems: three referred to "the lesson" or "the code snippet", and
+   one explanation said "option 2" after the options had been shuffled. Fixes: a prompt that says
+   the student cannot see the screen, two checks in code, and examples in the prompt. Lesson:
+   find the cause before reaching for a bigger tool such as fine-tuning.
+10. **One 50-second chunk per question gave generic, repeated questions.** A grader marked many
+    as repeats, and asked for quizzes about the whole video. I built lesson outlines: read the
+    lesson in groups, list the ideas, remove repeats, then write one question per idea. Pass rate
+    on the same lessons went from 25% (three runs) to 79% (one run) with the same small model. Lesson: change the
+    design when the data says the design is the problem.
+11. **My first comparison sheet was unfair.** I put 20 questions from only 4 lessons in front of
+    the grader, so repeats were certain whichever model wrote them. I rebuilt it to show only what
+    a real quiz would keep. Lesson: check your measuring method before trusting its result.
+12. **Getting a hosted model to work took five separate fixes.** A saved login had expired; the
+    environment variable existed in one terminal tab only and held a placeholder; the model name I
+    chose was not available; several large models hung or were over quota; and the free plan
+    allowed 15 requests per minute. Fixes: a private key file, `python -m core.gemini` to list
+    usable models, a request timeout, and waiting out per-minute limits. Lesson: failure handling
+    is most of the work in a real integration.
+13. **YouTube blocked captions again.** After about a dozen downloads in 15 minutes, from a home
+    address. Cached captions kept everything already fetched. For demos, use imported data and
+    never depend on a live import.
 
 ---
 
@@ -412,11 +534,14 @@ Answer each out loud first. Short model answers follow.
 ## The project
 **1. Explain the project in a minute.** Use the pitch in Part 1.
 
-**2. What was the hardest part?** Making a small local model reliable: bad JSON, runaway output,
-memory limits. Or: getting retrieval right across languages.
+**2. What was the hardest part?** Making quiz generation reliable. Only 12% of attempts worked
+at first. I found out why (a refusal flag, questions about unseen code, a wrong option number),
+fixed those, then redesigned the quiz around the ideas of a whole lesson, which took the pass
+rate to 79% with the same small model, and 84 to 100% with a hosted one.
 
-**3. What would you do differently?** Build a bigger evaluation set first. Show the source
-passages with each answer. Stream answers. Add Whisper for videos without captions.
+**3. What would you do differently?** Build a bigger evaluation set first, including questions
+the course does not cover, and measure answer quality, not only search and quizzes. Stream
+answers. Import captions from files, so a YouTube block cannot stop an import.
 
 ## RAG and search
 **4. What is RAG and why use it?** Retrieve relevant text and give it to the model, so answers
@@ -443,7 +568,8 @@ Limitation: the score ranges for covered and unrelated questions overlap.
 showing the source moments, and a note that the answer is AI-written. It is reduced, not removed.
 
 **11. How would you evaluate answer quality?** A bigger labelled set; check answers against the
-source text (faithfulness); and human review of a sample. We only measured search so far.
+source text (faithfulness); and human review of a sample. I measured search and quizzes, but not
+yet the written answers with the hosted model.
 
 **12. Why is the evaluation weak?** 26 questions, titles help matching, labels came from
 captions, and it does not test answers or quizzes.
@@ -460,8 +586,10 @@ at about 14 tokens per second; plus reading about 2,000 tokens of passages first
 **16. What is quantization?** Storing model numbers with fewer bits (here about 4) so the model
 fits in less memory, at a small cost in quality.
 
-**17. Would fine-tuning help?** Possibly for answers and quizzes, but first build a bigger test
-set and try cheaper fixes. Search is already good, so fine-tuning would not help there.
+**17. Would fine-tuning help?** Not first. The quiz pass rate rose from 12% to 79% by fixing the
+prompt, the checks and the design, and to about 97% by changing the model, all with no training.
+I would fine-tune only for what is still wrong, with a held-out set of lessons. Search is already
+good, so fine-tuning would not help there.
 
 ## Backend
 **18. Why FastAPI?** Fast to write, automatic input validation with Pydantic, and automatic
@@ -501,11 +629,44 @@ the evaluation script and manual runs.
 **28. What is not tested?** Real answer quality, the React components, and a fresh install on
 another machine.
 
-**29. How do you know it works?** 61 Python and 6 frontend tests, a retrieval evaluation, and
-manual runs of every feature. And the known weaknesses are written down in `NOTES.md`.
+**29. How do you know it works?** 129 Python and 6 frontend tests, a retrieval evaluation, a quiz
+test script I ran on three courses and two kinds of model, hand-reading of samples, and manual
+runs of every feature. The known weaknesses are written down in `NOTES.md`.
 
 ## About how you worked
 **30. Did you use AI to write it?** Answer honestly (see below).
+
+## Quizzes, models and providers
+**31. How do you stop a quiz repeating itself?** Ideas are listed once per lesson, and each new
+question is compared by embedding with the ones already chosen. I measured that reworded repeats
+score 0.81 to 0.91 and different questions 0.78 or less, so the cutoff is 0.8.
+
+**32. Why did you add a provider switch?** The local 4B model was the bottleneck for quality. With a
+switch I could run the same test on a local and a hosted model and compare. The rest of the code
+calls one function, and each provider maps its errors to the same two exceptions.
+
+**33. How do you handle API rate limits?** Google's error says how long to wait, so the client waits
+that long and retries up to six times. It does not wait for a daily limit, and it sets a request
+timeout because some busy models never answered.
+
+**34. How do you keep an API key safe?** It is read from the environment or a private file in my
+home folder (permissions 600), never from the code or Git. A command saves it with a hidden prompt,
+and the tests check that it is never printed.
+
+**35. How do you know the quiz is better?** Pass rates on the same lessons: 12 to 19%, then 25%, then
+79%, then 97% with a hosted model. But a pass only means the checks passed, so I also read samples.
+I found doubtful keys in every model, so I would not call it solved.
+
+**36. Did the language of the captions matter?** For search, yes: English captions let keyword
+search match real words, where Kannada captions only matched the English titles. For quiz quality
+it mattered less: doubtful keys appeared with English captions too, and lesson type mattered more
+(concept lessons gave good questions; installation lessons gave vague ones). One run per course, so
+this is an early sign, not proof.
+
+**37. What if YouTube blocks the import during a demo?** Never import live. Use data already on disk,
+copy the `data/` folder to the demo machine, and have a screen recording. Explain that the app
+stops at the first block and keeps what it has, and that a real product would use caption files
+or the official API for videos you own.
 
 ## A note on honesty
 This project was built with an AI coding assistant. In an interview, the best answer is a direct
@@ -578,52 +739,62 @@ Do these without help, in this order. Write what you expected before you run any
 5. Add a `/health` endpoint with a test.
 6. Fix a known problem from `NOTES.md`, for example: Weak Topics keeps an old error after the
    server comes back. Write the test first.
+7. Add another provider to `core/llm.py` (follow `core/gemini.py`), with tests that use a fake
+   client.
 
 ---
 
 # Part 9. Google Summer of Code (GSoC): decisions
 
-## What is confirmed (checked 13 December 2026)
-- GSoC 2027 was announced on 9 December 2026 on the
-  [Google Open Source blog](https://opensource.googleblog.com/2026/12/collaborate-code-create-gsoc-2027-is-here.html).
-- **Organizations apply 18 January to 2 February 2027.**
-- **Contributor dates are not published yet.** Unofficial guides say last year contributors
-  applied in mid to late March and coding began in late May. Treat that as a pattern, not a
-  promise. Check the [official timeline](https://developers.google.com/open-source/gsoc/timeline).
+## What is confirmed (checked 17 December 2026)
+Sources: the [announcement](https://opensource.googleblog.com/2026/12/collaborate-code-create-gsoc-2027-is-here.html),
+the [timeline](https://developers.google.com/open-source/gsoc/timeline) and the
+[program page](https://summerofcode.withgoogle.com/programs/2027).
+- **Organizations apply 18 January to 2 February 2027** (announcement). The program page lists
+  17 February as the organization deadline. Accepted organizations are told around 18 February.
+- **Contributor proposals:** the timeline page and flyer say 15 to 30 March 2027; the program page
+  says proposals open on 30 March. Google's pages disagree, so check the official page again.
+- Accepted projects are announced on 29 April; coding starts 24 May; standard projects end around
+  23 August.
+- **The 2027 list of organizations is not public until about 18 February.** Start with
+  organizations that took part in earlier years.
 - **AI rules differ by organization.** Google's
   [guidance](https://developers.google.com/open-source/gsoc/resources/ai_guidance) says some
-  organizations forbid AI in proposals, and others forbid AI-generated code. You must follow
-  each organization's policy and take full responsibility for everything you submit.
+  organizations forbid AI in proposals, and others forbid AI-generated code. Follow each
+  organization's policy and take full responsibility for everything you submit.
 
 ## What this means for you
 1. **Your own understanding is the product.** Mentors choose people who can read their code,
-   ask good questions and finish work. That is why this guide teaches reading, not just this
-   project.
+   ask good questions and finish work.
 2. **Write your own proposal and your own contributions.** Use AI to learn and explain, if the
    organization allows it. Do not paste generated code or text into a proposal or pull request.
-   Read each organization's AI policy before you contribute.
-3. **This project is evidence, not the application.** It shows Python, APIs, testing, and ML
-   systems skills. Organizations care most about what you do in **their** codebase.
+3. **This project is evidence, not the application.** Organizations care most about what you do in
+   **their** codebase. Say honestly that AI helped build this project.
+
+## How to choose organizations (the process)
+Skills used for the filter: Python, ML, FastAPI, LLMs, agents, RAG; no JavaScript, TypeScript or
+React. Google publishes the organization data, and I filtered it (183 organizations in 2026):
+**22 remain** (`docs/GSOC_SHORTLIST.md` has the list, years and links).
+1. **Pool:** organizations that used Python and show AI or ML signals, and list no front-end
+   language. Prefer ones that took part in many of the last 5 years (20 of the broader 47 took part
+   in all 5).
+2. **Read the ideas pages** (each organization links one) and mark every idea: Yes, Could learn, No.
+   Keep an organization only if at least **two ideas** are Yes.
+3. **30-minute check:** contributor guide, recently merged pull requests from newcomers, how fast
+   maintainers answer, the setup working on your machine, and the AI policy.
+4. **Score and narrow:** work on **3** now, apply to **1 or 2** later. Keep 3 backups, and decide on
+   19 February, the day after the list appears.
+First three to read: Project Mesa (agents), DeepChem (LLM ideas), ML4SCI (machine learning, long
+history). Backups: MoFA Org, HumanAI, JdeRobot, MetaBrainz, CERN-HSF.
 
 ## A plan from today
-
 | When | Goal | Output |
 |---|---|---|
-| Now to mid January | Finish Parts 1 to 8. Learn the GitHub pull request workflow (fork, branch, commit, pull request, review) | You can explain this project and open a pull request |
-| 18 Jan to 2 Feb | Organizations apply. Browse past participants and note 8 to 10 that use Python or tools you know | A longlist |
-| After the list is published | Pick **2 or 3** organizations. Read their contributor guides, **AI policy** and past projects. Join their chat. Set up their code | A shortlist, working dev setups |
-| February to early March | Fix small issues ("good first issue"). Aim for **2 to 4 merged pull requests** to one or two organizations. Ask questions in public | Merged pull requests, mentor contact |
-| March | Write the proposal. Share a draft with mentors early and revise | A reviewed proposal |
-| Contributor application period (dates to be confirmed) | Submit 1 or 2 proposals | Submitted |
-
-## How to choose an organization
-- You can run their code and read their language today.
-- Mentors answer questions within a day or two.
-- They label easy issues, and merge pull requests from new people.
-- A past project like the one you would propose finished successfully.
-- It interests you. You will spend months on it.
-
-**Fewer, better:** two organizations you really know beat ten you skimmed.
+| Now to 17 January | Read ideas pages, run the 30-minute check, set up 3 projects, learn the pull request workflow (fork, branch, commit, push, review) | A scorecard and 3 working setups |
+| Until 18 February | First small pull requests (docs, tests, small bugs) to the 3 | 1 or 2 merged, public questions asked |
+| 18 February | The 2027 list appears. Drop organizations that were not accepted, switch to backups | 1 or 2 chosen |
+| Late February to March | Read their new ideas, talk to mentors, write your own proposal, get feedback early | A reviewed proposal |
+| Contributor period (dates to confirm) | Submit 1 or 2 proposals | Submitted |
 
 ## What a proposal needs
 1. **Problem:** what is wrong or missing, in their words.
@@ -648,6 +819,9 @@ Do these without help, in this order. Write what you expected before you run any
 - [ ] Describe two failures and how they were fixed
 - [ ] List the limitations honestly
 - [ ] Run the trace tool and explain every step
+- [ ] Explain how the quiz works: outline, one question per idea, checks, repeats by meaning
+- [ ] Say what the quiz pass rate does and does not mean, and quote the numbers
+- [ ] Explain the provider switch, and what went wrong when adding a hosted model
 - [ ] Complete practice exercises 1 to 3 in Part 8
 - [ ] Explain how you would read a codebase you have never seen
 - [ ] Say what you will do before GSoC proposals open

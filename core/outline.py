@@ -12,7 +12,7 @@ import re
 from core import config, llm, ollama
 
 VERSION = 2  # change this to throw away saved outlines when the instructions change
-DUPLICATE = 0.85  # two ideas (or questions) this similar in meaning are the same one
+DUPLICATE = 0.85  # two ideas this similar in meaning are the same one (questions: SAME_QUESTION)
 GROUP = 3  # chunks read together
 OUTLINE_MAX_TOKENS = 250
 
